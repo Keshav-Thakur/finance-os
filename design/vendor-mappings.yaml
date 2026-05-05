@@ -1,0 +1,79 @@
+# Example vendor mapping configurations for CSV adapter
+
+- name: hdfc_bank_statement
+  vendor: HDFC
+  # HDFC exports often include named headers (Value Date, Transaction Details, Withdrawal AMT, Deposit AMT)
+  # Use header names so parser can match header-based CSVs
+  columns:
+    date: 'Value Date'
+    description: 'Transaction Details'
+    debit: 'Withdrawal AMT'
+    credit: 'Deposit AMT'
+    balance: 'Closing Balance'
+  transforms:
+    date: '%d-%m-%Y'
+    amount: parse_amount
+  heuristics:
+    debit_credit_columns: true
+
+- name: icici_bank_statement
+  vendor: ICICI
+  columns:
+    date: 0
+    description: 1
+    amount: 2
+    tx_type: 3
+  transforms:
+    date: '%d/%m/%Y'
+    amount: parse_amount_with_sign
+  heuristics:
+    tx_type_values:
+      - 'CR'
+      - 'DR'
+
+- name: sbi_bank_statement
+  vendor: SBI
+  # SBI reports sometimes include a leading metadata row; use skip_rows to ignore it
+  skip_rows: 1
+  columns:
+    date: 0
+    description: 1
+    amount: 2
+    balance: 3
+  transforms:
+    date: '%Y-%m-%d'
+
+- name: axis_bank_statement
+  vendor: Axis
+  columns:
+    date: 0
+    description: 1
+    amount: 2
+    balance: 3
+  transforms:
+    date: '%d/%m/%Y'
+
+- name: zerodha_trade_export
+  vendor: Zerodha
+  columns:
+    date: 0
+    symbol: 1
+    quantity: 2
+    price: 3
+    type: 4
+  transforms:
+    date: '%Y-%m-%d'
+    quantity: parse_number
+    price: parse_decimal
+
+# Generic mapping for broker CSVs
+- name: generic_broker
+  vendor: generic
+  columns:
+    date: date
+    description: description
+    quantity: quantity
+    symbol: symbol
+    amount: amount
+  heuristics:
+    detect_columns: true

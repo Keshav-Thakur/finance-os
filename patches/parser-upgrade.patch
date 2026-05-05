@@ -1,0 +1,331 @@
+*** parser.py (updated)
+--- original: services/data/parser.py
++++ updated: services/data/parser.py
+@@
+# Full updated parser content follows
+
+
+*** services/data/parser.py -- new content:
+
+"""CSV Parser for finance-os
+
+Features implemented:
+- load vendor mappings (design/vendor-mappings.yaml)
+- mapping_name parameter support
+- configurable header skip
+- debit/credit handling and tx_type handling
+- parse_amount with sign and currency detection
+- header-name based column lookup
+- common Indian date formats normalization
+- deterministic row_hash computed from normalized fields
+"""
+import csv
+import hashlib
+import json
+import re
+import itertools
+from pathlib import Path
+from datetime import datetime
+
+MAPPINGS_DIR = Path(__file__).resolve().parent.parent.parent / 'design'
+
+
+def load_mapping(name):
+    path = MAPPINGS_DIR / 'vendor-mappings.yaml'
+    if not path.exists():
+        return None
+    try:
+        import yaml
+        with open(path, 'r') as f:
+            data = yaml.safe_load(f)
+        # validate structure
+        if isinstance(data, list):
+            for entry in data:
+                if entry.get('name') == name:
+                    # ensure columns is a dict, otherwise fallback
+                    cols = entry.get('columns')
+                    if isinstance(cols, dict):
+                        return entry
+                    # fallthrough to manual parser
+        # if yaml did not yield expected structure, fall back
+    except Exception:
+        pass
+    # fallback: naive parser for our simple YAML format
+    txt = path.read_text()
+    lines = txt.splitlines()
+    import re
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^\s*-\s*name:\s*(\S+)", line)
+        if m and m.group(1) == name:
+            # capture block until next top-level '- ' or EOF
+            base_indent = len(line) - len(line.lstrip(' '))
+            block = []
+            i += 1
+            while i < len(lines):
+                nxt = lines[i]
+                # next top-level mapping
+                if re.match(r"^\s*-\s*name:\s*\S+", nxt):
+                    break
+                block.append(nxt)
+                i += 1
+            # parse block into mapping
+            mapping = {'name': name}
+            current_key = None
+            for b in block:
+                # detect nested key by indentation
+                if re.match(r"^\s*\w+:\s*$", b):
+                    current_key = b.split(':', 1)[0].strip()
+                    mapping[current_key] = {}
+                    continue
+                if ':' in b:
+                    k, v = b.split(':', 1)
+                    k = k.strip()
+                    v = v.strip().strip("'")
+                    # attach either to top-level or current nested
+                    if current_key and re.match(r"^\s{4,}\S", b):
+                        # nested
+                        try:
+                            mapping[current_key][k] = int(v)
+                        except Exception:
+                            mapping[current_key][k] = v
+                    else:
+                        try:
+                            mapping[k] = int(v)
+                        except Exception:
+                            mapping[k] = v
+            return mapping
+        i += 1
+    return None
+
+
+CURRENCY_RE = re.compile(r'([₹$£€]|Rs\.?|INR)')
+DATE_FORMATS = ['%d-%m-%Y', '%d/%m/%Y', '%Y-%m-%d']
+
+
+def parse_date(raw):
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if s == '':
+        return None
+    # try common formats
+    for fmt in DATE_FORMATS:
+        try:
+            dt = datetime.strptime(s, fmt)
+            return dt.date().isoformat()
+        except Exception:
+            continue
+    # try more forgiving parse: swap day/month if looks like numbers with - or /
+    m = re.match(r"^(\d{1,2})[\-/](\d{1,2})[\-/](\d{2,4})$", s)
+    if m:
+        d, mo, y = m.groups()
+        try:
+            dt = datetime(int(y), int(mo), int(d))
+            return dt.date().isoformat()
+        except Exception:
+            pass
+    # unknown format -> return original trimmed
+    return s
+
+
+def parse_amount(raw):
+    if raw is None:
+        return (None, None)
+    s = str(raw).strip()
+    if s == '':
+        return (None, None)
+    # detect currency
+    cur = None
+    m = CURRENCY_RE.search(s)
+    if m:
+        cur = m.group(1)
+    # handle parentheses for negative
+    negative = False
+    if s.startswith('(') and s.endswith(')'):
+        negative = True
+        s = s[1:-1]
+    # remove currency symbols and commas and plus signs
+    s_clean = re.sub(r'[₹$£€,\s]|Rs\.?|INR', '', s)
+    if s_clean.startswith('-'):
+        negative = True
+        s_clean = s_clean.lstrip('-')
+    try:
+        amount = float(s_clean)
+    except Exception:
+        # fallback: try to find number inside
+        m = re.search(r"-?[0-9,]+\.?[0-9]*", s)
+        if not m:
+            return (None, cur)
+        amount = float(m.group(0).replace(',', ''))
+        if m.group(0).startswith('-'):
+            negative = True
+    if negative:
+        amount = -abs(amount)
+    return (amount, cur)
+
+
+def _deterministic_row_hash(source_file, normalized_row, parser_version='v3'):
+    # Do not include the source file path in the hash — hashes must be stable
+    # across uploads of the same content. Only use normalized fields + parser
+    # version to compute a deterministic row identifier.
+    h = hashlib.sha256()
+    # ensure deterministic ordering of fields
+    obj = {
+        'date': normalized_row.get('date'),
+        'description': normalized_row.get('description'),
+        'amount': normalized_row.get('amount'),
+        'currency': normalized_row.get('currency'),
+        'vendor': normalized_row.get('vendor'),
+    }
+    h.update(json.dumps(obj, sort_keys=True, separators=(',', ':')).encode())
+    h.update(parser_version.encode())
+    return h.hexdigest()
+
+
+def _clean_header_cell(s):
+    return re.sub(r'[^a-z0-9]', '', str(s or '').lower())
+
+
+def parse_csv(file_path, mapping_name=None, header_rows=None):
+    """Parse CSV into normalized records.
+
+    mapping_name: optional name from design/vendor-mappings.yaml
+    header_rows: override mapping skip_rows; default 0
+    """
+    mapping = None
+    if mapping_name:
+        mapping = load_mapping(mapping_name)
+    # determine skip rows
+    skip = 0
+    if header_rows is not None:
+        skip = int(header_rows)
+    elif mapping and mapping.get('skip_rows'):
+        skip = int(mapping.get('skip_rows'))
+
+    normalized = []
+    with open(file_path, newline='') as csvfile:
+        reader = csv.reader(csvfile)
+        for _ in range(skip):
+            try:
+                next(reader)
+            except StopIteration:
+                break
+
+        cols = mapping.get('columns') if mapping else None
+        # detect if any mapping values are header names (strings)
+        need_header = False
+        header_row = None
+        if cols:
+            for v in cols.values():
+                if isinstance(v, str):
+                    need_header = True
+                    break
+        # peek at next row and decide whether it's a header or first data row
+        first_row = next(reader, None)
+        if first_row is None:
+            return []
+
+        def is_header_row(row):
+            if not cols:
+                return False
+            # check against string-based column names if provided
+            header_tokens = [ _clean_header_cell(v) for v in cols.values() if isinstance(v, str) ]
+            for cell in row:
+                cc = _clean_header_cell(cell)
+                for ht in header_tokens:
+                    if ht and (cc == ht or ht in cc or cc in ht):
+                        return True
+            # fallback heuristic: many alphabetic cells and few digits
+            alpha = sum(bool(re.search(r"[A-Za-z]", str(c))) for c in row)
+            digits = sum(bool(re.search(r"\d", str(c))) for c in row)
+            if alpha >= max(1, len(row)//2) and digits < 2:
+                return True
+            return False
+
+        # decide header_row and the iterator of data rows
+        if need_header:
+            if is_header_row(first_row):
+
+*** design/vendor-mappings.yaml -- new content:
+
+# Example vendor mapping configurations for CSV adapter
+
+- name: hdfc_bank_statement
+  vendor: HDFC
+  # HDFC exports often include named headers (Value Date, Transaction Details, Withdrawal AMT, Deposit AMT)
+  # Use header names so parser can match header-based CSVs
+  columns:
+    date: 'Value Date'
+    description: 'Transaction Details'
+    debit: 'Withdrawal AMT'
+    credit: 'Deposit AMT'
+    balance: 'Closing Balance'
+  transforms:
+    date: '%d-%m-%Y'
+    amount: parse_amount
+  heuristics:
+    debit_credit_columns: true
+
+- name: icici_bank_statement
+  vendor: ICICI
+  columns:
+    date: 0
+    description: 1
+    amount: 2
+    tx_type: 3
+  transforms:
+    date: '%d/%m/%Y'
+    amount: parse_amount_with_sign
+  heuristics:
+    tx_type_values:
+      - 'CR'
+      - 'DR'
+
+- name: sbi_bank_statement
+  vendor: SBI
+  # SBI reports sometimes include a leading metadata row; use skip_rows to ignore it
+  skip_rows: 1
+  columns:
+    date: 0
+    description: 1
+    amount: 2
+    balance: 3
+  transforms:
+    date: '%Y-%m-%d'
+
+- name: axis_bank_statement
+  vendor: Axis
+  columns:
+    date: 0
+    description: 1
+    amount: 2
+    balance: 3
+  transforms:
+    date: '%d/%m/%Y'
+
+- name: zerodha_trade_export
+  vendor: Zerodha
+  columns:
+    date: 0
+    symbol: 1
+    quantity: 2
+    price: 3
+    type: 4
+  transforms:
+    date: '%Y-%m-%d'
+    quantity: parse_number
+    price: parse_decimal
+
+# Generic mapping for broker CSVs
+- name: generic_broker
+  vendor: generic
+  columns:
+    date: date
+    description: description
+    quantity: quantity
+    symbol: symbol
+    amount: amount
+  heuristics:
+    detect_columns: true

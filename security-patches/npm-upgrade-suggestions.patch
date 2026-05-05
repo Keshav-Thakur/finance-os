@@ -1,0 +1,22 @@
+# Suggested npm upgrades
+# from npm-audit-services_frontend_.json: package @next/eslint-plugin-next severity high
+# Suggest: (cd services_frontend_ && npm install @next/eslint-plugin-next@latest --save)
+
+# from npm-audit-services_frontend_.json: package @typescript-eslint/parser severity high
+# Suggest: (cd services_frontend_ && npm install @typescript-eslint/parser@latest --save)
+
+# from npm-audit-services_frontend_.json: package @typescript-eslint/typescript-estree severity high
+# Suggest: (cd services_frontend_ && npm install @typescript-eslint/typescript-estree@latest --save)
+
+# from npm-audit-services_frontend_.json: package eslint-config-next severity high
+# Suggest: (cd services_frontend_ && npm install eslint-config-next@latest --save)
+
+# from npm-audit-services_frontend_.json: package glob severity high
+# Suggest: (cd services_frontend_ && npm install glob@latest --save)
+
+# from npm-audit-services_frontend_.json: package minimatch severity high
+# Suggest: (cd services_frontend_ && npm install minimatch@latest --save)
+
+# from npm-audit-services_frontend_.json: package next severity critical
+# Suggest: (cd services_frontend_ && npm install next@latest --save)
+

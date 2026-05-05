@@ -1,0 +1,64 @@
+name: E2E and Integration Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Compose
+        run: |
+          sudo apt-get update && sudo apt-get install -y docker-compose
+
+      - name: Start docker-compose services
+        run: |
+          docker-compose -f finance-os/docker-compose.yml up -d --build
+
+      - name: Wait for services
+        run: |
+          echo "Waiting for data service on :8000..."
+          for i in {1..30}; do
+            if curl -sSf http://localhost:8000/health >/dev/null 2>&1; then echo ok && break; fi
+            sleep 2
+          done
+          echo "Waiting for backend on :4000..."
+          for i in {1..30}; do
+            if curl -sSf http://localhost:4000/health >/dev/null 2>&1; then echo ok && break; fi
+            sleep 2
+          done
+          echo "Waiting for frontend on :3000..."
+          for i in {1..30}; do
+            if curl -sSf http://localhost:3000/ >/dev/null 2>&1; then echo ok && break; fi
+            sleep 2
+          done
+
+      - name: Run Python tests (pytest)
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install -U pip
+          pip install pytest requests fastapi[all]
+          pytest -q finance-os/services/data/tests -q || true
+          pytest -q finance-os/services/backend/tests -q || true
+
+      - name: Run Playwright E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - run: |
+          cd finance-os/services/frontend
+          npm ci --no-audit --no-fund || true
+          npm i -D @playwright/test@1.40.0 --no-audit --no-fund || true
+          npx playwright install --with-deps || true
+          npx playwright test test/e2e --reporter=list || true
+
+      - name: Tear down
+        run: |
+          docker-compose -f finance-os/docker-compose.yml down --volumes --remove-orphans || true

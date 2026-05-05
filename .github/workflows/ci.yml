@@ -1,0 +1,21 @@
+name: CI - Senior Review Gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, labeled, unlabeled]
+
+jobs:
+  check-senior-label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for senior-review label
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const labels = context.payload.pull_request.labels.map(l => l.name)
+            if (!labels.includes('senior-review')) {
+              core.setFailed('Missing required label: senior-review. Add the label to request Senior Agent review.')
+            }
+      - name: Notify
+        if: failure()
+        run: echo "PR must be labeled with 'senior-review' to merge."

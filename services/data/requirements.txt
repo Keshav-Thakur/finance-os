@@ -1,0 +1,7 @@
+pandas
+fastapi
+uvicorn
+python-dateutil
+pdfplumber
+pyyaml
+pytest

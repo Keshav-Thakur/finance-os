@@ -1,0 +1,54 @@
+name: Migration SQL test
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - 'services/backend/migrations/**'
+
+jobs:
+  migration-test:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_USER: financeuser
+      POSTGRES_PASSWORD: financepass
+      POSTGRES_DB: finance_os
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: financeuser
+          POSTGRES_PASSWORD: financepass
+          POSTGRES_DB: finance_os
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U financeuser" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install psql client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Wait for Postgres
+        run: |
+          for i in {1..60}; do
+            pg_isready -h localhost -p 5432 -U "$POSTGRES_USER" && break
+            echo "Waiting for Postgres... ($i)"
+            sleep 1
+          done
+
+      - name: Apply migration 002_enhanced_schema.sql
+        env:
+          PGPASSWORD: ${{ env.POSTGRES_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SQL_FILE=services/backend/migrations/002_enhanced_schema.sql
+          if [ ! -f "$SQL_FILE" ]; then
+            echo "Migration file $SQL_FILE not found" >&2
+            exit 2
+          fi
+          echo "Applying $SQL_FILE to localhost:5432"
+          psql -h localhost -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f "$SQL_FILE"
