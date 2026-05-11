@@ -4,8 +4,12 @@ import clsx from 'clsx'
 
 const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: '⬡' },
+  { href: '/upload', label: 'Import', icon: '⤓' },
   { href: '/transactions', label: 'Transactions', icon: '⇄' },
+  { href: '/accounts', label: 'Accounts', icon: '🏦' },
   { href: '/portfolio', label: 'Portfolio', icon: '◈' },
+  { href: '/reports', label: 'Reports', icon: '📄' },
+  { href: '/settings', label: 'Settings', icon: '⚙️' },
 ]
 
 export default function Layout({ children }) {

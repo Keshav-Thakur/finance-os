@@ -1,13 +1,18 @@
-/**
- * finance-os backend — Express API
- * Serves: accounts, transactions, ledger, portfolio, net-worth
- * Port: 4000 (to avoid conflicts with Next.js on 3000)
- */
 const express = require('express');
+const fileUpload = require('express-fileupload');
+const { Pool } = require('pg');
 const app = express();
 const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
+app.use(fileUpload({ limits: { fileSize: 50 * 1024 * 1024 } }));
+
+// initialize PG pool if DATABASE_URL provided
+if (process.env.DATABASE_URL) {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  app.locals.pgPool = pool;
+  console.log('PG pool initialized');
+}
 
 // Auth routes
 const authRouter = require('./auth');
@@ -26,9 +31,14 @@ app.use((req, res, next) => {
 // ─── Health ───────────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok', ts: Date.now() }));
 
-// ─── Routes (stubs — each returns mock data until DB is wired) ────────────────
+// Mount new modular routes
+const importsRouter = require('./imports');
+app.use('/api/v1/imports', importsRouter);
 
-// Net worth
+const transactionsRouter = require('./transactions');
+app.use('/api/v1/transactions', transactionsRouter);
+
+// Keep existing mock endpoints for dashboard, accounts etc.
 app.get('/api/v1/net-worth', (_req, res) => {
   res.json({
     current: 2_650_000,
@@ -42,17 +52,11 @@ app.get('/api/v1/net-worth', (_req, res) => {
   });
 });
 
-// Cash flow
 app.get('/api/v1/cash-flow', (_req, res) => {
   const months = ['Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar','Apr','May','Jun'];
-  res.json(months.map(m => ({
-    month: m,
-    income:   Math.floor(95_000 + Math.random() * 20_000),
-    expenses: Math.floor(55_000 + Math.random() * 15_000),
-  })));
+  res.json(months.map(m => ({ month: m, income:   Math.floor(95_000 + Math.random() * 20_000), expenses: Math.floor(55_000 + Math.random() * 15_000), })));
 });
 
-// Expense categories
 app.get('/api/v1/expenses/categories', (_req, res) => {
   res.json([
     { name: 'Housing', value: 18_000 },
@@ -65,7 +69,6 @@ app.get('/api/v1/expenses/categories', (_req, res) => {
   ]);
 });
 
-// Portfolio
 app.get('/api/v1/portfolio', (_req, res) => {
   res.json({
     totalValue: 1_850_000,
@@ -80,7 +83,6 @@ app.get('/api/v1/portfolio', (_req, res) => {
   });
 });
 
-// Accounts
 app.get('/api/v1/accounts', (_req, res) => {
   res.json([
     { id:'acc1', name:'HDFC Savings',  type:'savings',  balance:185_000, currency:'INR' },
@@ -89,23 +91,33 @@ app.get('/api/v1/accounts', (_req, res) => {
   ]);
 });
 
-// Transactions
-app.get('/api/v1/transactions', (_req, res) => {
-  res.json([
-    { id:'t1', date:'2026-05-02', description:'Swiggy', category:'Food',     amount:-450,   account:'HDFC Savings'  },
-    { id:'t2', date:'2026-05-02', description:'Salary', category:'Income',   amount:95_000,  account:'HDFC Savings'  },
-    { id:'t3', date:'2026-05-01', description:'Zomato', category:'Food',     amount:-380,   account:'HDFC Savings'  },
-    { id:'t4', date:'2026-04-30', description:'Rent',   category:'Housing',  amount:-18_000, account:'HDFC Savings'  },
-    { id:'t5', date:'2026-04-29', description:'Amazon', category:'Shopping', amount:-2_340,  account:'ICICI Current' },
-    { id:'t6', date:'2026-04-28', description:'Ola',    category:'Travel',   amount:-220,   account:'HDFC Savings'  },
-    { id:'t7', date:'2026-04-27', description:'Netflix',category:'Utilities',amount:-649,   account:'ICICI Current' },
-  ]);
-});
-
 // Savings rate
 app.get('/api/v1/savings-rate', (_req, res) => {
   const months = ['Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar','Apr','May','Jun'];
   res.json(months.map(m => ({ month: m, rate: Math.floor(32 + Math.random() * 18) })));
+});
+
+// Dashboard: return recent persisted transactions when DB available, otherwise 404
+app.get('/api/v1/dashboard', async (req, res) => {
+  const appLocals = req.app && req.app.locals;
+  if (appLocals && appLocals.pgPool) {
+    const client = await appLocals.pgPool.connect();
+    try {
+      const q = `SELECT t.id, t.occurred_at, le.amount, le.currency, a.name AS account
+                 FROM transactions t
+                 LEFT JOIN ledger_entries le ON le.transaction_id = t.id
+                 LEFT JOIN accounts a ON a.id = le.account_id
+                 ORDER BY t.created_at DESC LIMIT 10`;
+      const r = await client.query(q);
+      return res.json({ rows: r.rows });
+    } catch (e) {
+      console.error('dashboard error', e && e.message ? e.message : e);
+      return res.status(500).json({ error: 'dashboard failed' });
+    } finally {
+      client.release();
+    }
+  }
+  return res.status(404).send('Not implemented');
 });
 
 if (require.main === module) {

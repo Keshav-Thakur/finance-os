@@ -9,16 +9,20 @@
     "test": "mocha \"test/**/*.test.js\" --timeout 10000"
   },
   "dependencies": {
-    "express": "^4.19.2",
+    "axios": "^1.5.0",
     "bcrypt": "^5.1.0",
     "bcryptjs": "^2.4.3",
+    "express": "^4.19.2",
+    "express-fileupload": "^1.5.2",
     "jsonwebtoken": "^9.0.0",
+    "multer": "^2.1.1",
+    "pdf-parse": "^2.2.2",
     "pg": "^8.11.0"
   },
   "devDependencies": {
-    "nodemon": "^3.1.0",
+    "chai": "^4.3.7",
     "mocha": "^10.2.0",
-    "supertest": "^6.3.3",
-    "chai": "^4.3.7"
+    "nodemon": "^3.1.0",
+    "supertest": "^6.3.3"
   }
 }

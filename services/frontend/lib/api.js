@@ -134,24 +134,28 @@ async function safeFetch(path, mockKey) {
 }
 
 export const api = {
-  getNetWorth: () => safeFetch('/api/net-worth', 'netWorth'),
-  getCashFlow: () => safeFetch('/api/cash-flow', 'cashFlow'),
-  getExpenseCategories: () => safeFetch('/api/expenses/categories', 'expenseCategories'),
-  getPortfolio: () => safeFetch('/api/portfolio', 'portfolio'),
-  getAccounts: () => safeFetch('/api/accounts', 'accounts'),
-  getTransactions: (params = {}) => safeFetch('/api/transactions', 'transactions'),
-  getSavingsRate: () => safeFetch('/api/savings-rate', 'savingsRate'),
-  getSummary: () => safeFetch('/api/summary', 'summary'),
-  // Upload CSV to data ingestion endpoint. Uses NEXT_PUBLIC_DATA_URL if provided.
-  uploadCsv: async (payload) => {
-    const url = (process.env.NEXT_PUBLIC_DATA_URL || API_BASE) + '/upload-csv'
+  getNetWorth: () => safeFetch('/api/v1/net-worth', 'netWorth'),
+  getCashFlow: () => safeFetch('/api/v1/cash-flow', 'cashFlow'),
+  getExpenseCategories: () => safeFetch('/api/v1/expenses/categories', 'expenseCategories'),
+  getPortfolio: () => safeFetch('/api/v1/portfolio', 'portfolio'),
+  getAccounts: () => safeFetch('/api/v1/accounts', 'accounts'),
+  getTransactions: (params = {}) => safeFetch('/api/v1/transactions', 'transactions'),
+  getSavingsRate: () => safeFetch('/api/v1/savings-rate', 'savingsRate'),
+  getSummary: () => safeFetch('/api/v1/summary', 'summary'),
+  // Upload CSV: try data service '/upload-csv' first (E2E tests intercept this), then backend '/api/v1/imports/csv'
+  uploadCsv: async (formData) => {
+    const dataServiceUrl = (process.env.NEXT_PUBLIC_DATA_URL || API_BASE) + '/upload-csv'
     try {
-      const res = await axios.post(url, payload)
+      const res = await axios.post(dataServiceUrl, JSON.stringify(formData), { headers: { 'Content-Type': 'application/json' } })
       return res.data
     } catch (err) {
-      throw err
+      // fallback to backend imports endpoint
+      const res2 = await client.post('/api/v1/imports/csv', JSON.stringify(formData), { headers: { 'Content-Type': 'application/json' } })
+      return res2.data
     }
   },
+
+
 }
 
 // ─── Currency formatter ───────────────────────────────────────────────────────

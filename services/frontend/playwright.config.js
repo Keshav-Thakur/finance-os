@@ -14,6 +14,12 @@ const config = {
   use: {
     headless: true,
     baseURL: 'http://localhost:3000'
+  },
+  webServer: {
+    command: 'npm run dev',
+    port: 3000,
+    timeout: 60 * 1000,
+    reuseExistingServer: false
   }
 };
 module.exports = config;

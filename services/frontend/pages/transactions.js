@@ -61,7 +61,7 @@ export default function TransactionsPage() {
   const [txType, setTxType] = useState('All')
   const [sortBy, setSortBy] = useState('date-desc')
 
-  const { data: transactions, isLoading } = useSWR('transactions', api.getTransactions, {
+  const { data: transactions, isLoading, error } = useSWR('transactions', api.getTransactions, {
     fallbackData: MOCK.transactions,
   })
 

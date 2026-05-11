@@ -43,7 +43,7 @@ export default function NetWorthCard({ data, loading }) {
   }
 
   return (
-    <div className="card p-6 col-span-2 flex flex-col gap-4">
+    <div data-testid="net-worth-card" className="card p-6 col-span-2 flex flex-col gap-4">
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>

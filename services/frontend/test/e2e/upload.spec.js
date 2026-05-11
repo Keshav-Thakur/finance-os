@@ -20,19 +20,27 @@ test('upload wizard posts mapping and rows', async ({ page }) => {
   });
 
   await page.goto('http://localhost:3000/upload');
+  await expect(page.getByTestId('upload-wizard')).toBeVisible();
+
+  // select source (HDFC)
+  await page.getByTestId('source-hdfc').click();
+  await page.getByText('Next: Upload').click();
+
   // set file input
   const input = await page.getByTestId('csv-file-input');
   const sample = path.resolve(process.cwd(), '../data/hdfc_sample.csv');
   await input.setInputFiles(sample);
 
-  // wait for mapping UI to appear
-  await page.getByTestId('upload-wizard').waitFor();
+  // wait for preview table
+  await expect(page.getByTestId('import-preview-table')).toBeVisible();
 
-  // commit and wait for mock response via dialog
-  const dialogPromise = page.waitForEvent('dialog');
-  await page.click('text=Commit');
-  const dialog = await dialogPromise;
-  await dialog.accept();
+  // open confirm panel and confirm import
+  await page.getByTestId('open-confirm-import-button').click();
+  await expect(page.getByTestId('confirm-import-panel')).toBeVisible();
+  await page.getByTestId('confirm-import-button').click();
+
+  // wait for success summary
+  await expect(page.getByTestId('import-success-summary')).toBeVisible();
 
   // assertions on captured payload
   expect(captured).not.toBeNull();
